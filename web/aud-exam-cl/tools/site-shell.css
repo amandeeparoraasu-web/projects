@@ -1,0 +1,6 @@
+.site-hdr{display:flex;align-items:center;justify-content:space-between;height:56px;padding:0 20px;background:#13294b;border-bottom:4px solid #5b8fd6;font-family:system-ui,sans-serif;box-sizing:border-box}
+.site-brand{display:flex;align-items:center;gap:10px;color:#fff;text-decoration:none;font-weight:700;font-size:17px}
+.site-logo{display:inline-flex;align-items:center;justify-content:center;width:32px;height:32px;border-radius:8px;background:#e8eef8;color:#13294b;font-weight:700}
+.site-badge{background:#d97757;color:#fff;border-radius:6px;padding:2px 7px;font-size:13px}
+.site-link{color:#fff;font-size:15px}
+#aud{height:calc(100vh - 56px)!important}
