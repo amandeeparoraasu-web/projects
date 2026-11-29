@@ -43,3 +43,9 @@ tools/keycheck.py     confirms every TBS key grades as correct
 To add more exams later, include their data files (e.g. `data/exam1a.js`, `exam1b.js`, `exam1c.js`) before `aud-exam.js`.
 
 Progress is saved in the browser (localStorage), so a refresh resumes the attempt.
+
+## Evaluation sheet & profiles (added Nov 29, 2026)
+- **Detailed evaluation sheet** on every score report: accuracy by ~30 topics (weakest first), why points were lost (slow & wrong / fast & wrong / slow but right / blanks / flagged), pacing per testlet, simulation cell-by-cell results, every missed question with the rule to remember, and a generated action plan.
+- **Download / Print full report (PDF)** and **Email results**, which opens the user's mail app with a summary addressed to `AUDExam.config.reportEmails` (or the `reportEmails` mount option).
+- **Per-person profiles** ("Who is taking the exam?"): separate sessions, attempt history and evaluations per person on the same browser. An attempt made before profiles existed is claimed by the first profile created.
+- Topics are derived from each item's `ref` (and, for simulations, the title). Set `topic` on an item to override.
