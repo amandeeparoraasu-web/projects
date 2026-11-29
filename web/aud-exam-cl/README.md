@@ -46,6 +46,8 @@ Progress is saved in the browser (localStorage), so a refresh resumes the attemp
 
 ## Evaluation sheet & profiles (added Nov 29, 2026)
 - **Detailed evaluation sheet** on every score report: accuracy by ~30 topics (weakest first), why points were lost (slow & wrong / fast & wrong / slow but right / blanks / flagged), pacing per testlet, simulation cell-by-cell results, every missed question with the rule to remember, and a generated action plan.
-- **Download / Print full report (PDF)** and **Email results**, which opens the user's mail app with a summary addressed to `AUDExam.config.reportEmails` (or the `reportEmails` mount option).
+- **Download / Print full report (PDF)**.
+- **Automatic email on submit.** When an exam (or drill) is submitted, the full evaluation sheet (HTML plus a plain-text summary) is POSTed to the `aud-mailer` Worker (`AUDExam.config.mailerUrl`, or the `mailerUrl` mount option). The score report shows the delivery status and has a **Send email again** button.
+- **Mailer Worker** (`mailer/worker.js`): Cloudflare Email Sending binding `EMAIL`, sends from `reports@notify.amandeeparora.com` only to a fixed recipient list stored in the Worker (never in the page), accepts requests only from the exam's origins, and caps payload size. The recipients must be verified destination addresses in Email Routing.
 - **Per-person profiles** ("Who is taking the exam?"): separate sessions, attempt history and evaluations per person on the same browser. An attempt made before profiles existed is claimed by the first profile created.
 - Topics are derived from each item's `ref` (and, for simulations, the title). Set `topic` on an item to override.

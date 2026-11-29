@@ -19,7 +19,8 @@
     // Pacing plan (minutes per testlet) = 235 min + 5 min buffer. MCQ target ≈ 75 sec each.
     pace: [50, 50, 40, 55, 40],
     mcqTargetSec: 75, mcqNudgeSec: 150,
-    reportEmails: ['amandeeparoraasu@gmail.com', 'monica.bhatia7@gmail.com'],
+    // Evaluation sheets are emailed by the aud-mailer Worker; recipients live server-side only.
+    mailerUrl: 'https://aud-mailer.amandeeparoraasu.workers.dev',
     brandTag: 'CL',
     brandLabel: 'Created with Claude (Anthropic)'
   };
@@ -216,7 +217,8 @@
     this.s.phase = 'results'; this.s.timedOut = !!timeout; this.s.finishedAt = Date.now();
     this.s.result = this.grade(); this.ui.modal = null; this.ui.calc = false; this.ui.filter = 'all';
     try { var hr = this.s.result, hl = this.history(); hl.unshift({ t: this.exam().title, d: this.s.finishedAt, sc: hr.scaled, p: hr.pass, m: Math.round(hr.mRaw * 100), b: Math.round(hr.tRaw * 100), mode: this.s.mode, drill: this.s.drill }); lsSet(this.key + ':history', JSON.stringify(hl.slice(0, 50))); } catch (e) { }
-    this.save(); this.render();
+    this.s.mail = null; this.save(); this.render();
+    this.reportSend(true);
     if (this.opts.onComplete) try { this.opts.onComplete(this.s.result); } catch (e) { }
   };
 
@@ -523,7 +525,7 @@
       '<div class="aud-stat"><span>Time used</span><b>' + fmt(r.used) + '</b><span>of 4:00:00 allowed</span></div></div></div>' +
       this.vTimeReport(r) +
       '<h2>Performance by blueprint area</h2><div class="aud-stats" style="grid-template-columns:repeat(auto-fill,minmax(220px,1fr))">' + areaRows + '</div>' +
-      '<div class="aud-instr" style="margin-top:16px"><b>Detailed evaluation sheet.</b> Topic-by-topic accuracy, why points were lost, pacing, every missed question with the rule to remember, and a personal action plan.<div style="margin-top:8px"><button class="aud-btn" data-act="repPrint">Download / Print full report (PDF)</button> <button class="aud-btn" data-act="repEmail">Email results to Aman &amp; Monica</button> <button class="aud-btn sec" data-act="repShow">' + (this.ui.repOpen ? 'Hide' : 'Show') + ' sheet here</button></div></div>' +
+      '<div class="aud-instr" style="margin-top:16px"><b>Detailed evaluation sheet.</b> Topic-by-topic accuracy, why points were lost, pacing, every missed question with the rule to remember, and a personal action plan. It is emailed automatically when the exam is submitted.' + this.mailStatus() + '<div style="margin-top:8px"><button class="aud-btn" data-act="repPrint">Download / Print full report (PDF)</button> <button class="aud-btn" data-act="repEmail">Send email again</button> <button class="aud-btn sec" data-act="repShow">' + (this.ui.repOpen ? 'Hide' : 'Show') + ' sheet here</button></div></div>' +
       (this.ui.repOpen ? '<style>' + REP_CSS + '</style>' + this.reportHTML(this.evaluate()) : '') +
       '<p style="margin-top:16px"><button class="aud-btn" data-act="retake">Retake this exam</button> <button class="aud-btn sec" data-act="home">Choose another exam</button></p>' +
       '<h2>Answer key &amp; explanations</h2><div class="aud-filter">' + chips + '</div>' + (out.join('') || '<p class="aud-muted">No items match this filter.</p>') +
@@ -657,9 +659,8 @@
     else { var b = new Blob([html], { type: 'text/html' }), u = URL.createObjectURL(b), a = document.createElement('a'); a.href = u; a.download = 'AUD-evaluation.html'; document.body.appendChild(a); a.click(); a.remove(); }
   };
 
-  Exam.prototype.reportEmail = function () {
-    var ev = this.evaluate(), r = ev.r, AR = ['I', 'II', 'III', 'IV'], P = function (n, d) { return d ? Math.round(n / d * 100) : 0; };
-    var to = (this.opts.reportEmails || CFG.reportEmails || []).join(',');
+  Exam.prototype.reportText = function (ev) {
+    var r = ev.r, AR = ['I', 'II', 'III', 'IV'], P = function (n, d) { return d ? Math.round(n / d * 100) : 0; };
     var lines = [];
     lines.push((this.profile ? 'Candidate: ' + this.profile + ' | ' : '') + ev.exam.title + ' | ' + ev.when.toLocaleString());
     lines.push('Estimated score: ' + r.scaled + ' (' + (r.pass ? 'PASS' : 'FAIL') + ')  |  MCQ ' + r.mc + '/' + r.mt + ' (' + P(r.mc, r.mt) + '%)  |  TBS ' + r.tc + '/' + r.tt + ' (' + P(r.tc, r.tt) + '%)  |  Time ' + fmt(r.used));
@@ -669,10 +670,33 @@
     lines.push(''); lines.push('PACING'); ev.tl.forEach(function (x) { lines.push('  Testlet ' + x.n + ': ' + fmt(x.used) + ' of ' + fmt(x.tgt)); });
     lines.push(''); lines.push('SIMULATIONS'); ev.tbs.forEach(function (x) { lines.push('  ' + x.n + '. ' + x.t.title + ': ' + x.earned + '/' + x.total + (x.blanks ? ' (' + x.blanks + ' blank)' : '')); });
     lines.push(''); lines.push('ACTION PLAN'); ev.plan.forEach(function (x, i) { lines.push('  ' + (i + 1) + '. ' + strip(x)); });
-    lines.push(''); lines.push('Full sheet with every missed question: click "Download / Print full report" on the score report and attach the PDF.');
-    var body = lines.join('\n'); if (body.length > 1800) body = body.slice(0, 1780) + '\n…';
-    var url = 'mailto:' + to + '?subject=' + encodeURIComponent('AUD evaluation' + (this.profile ? ' (' + this.profile + ')' : '') + ': ' + ev.exam.title + ' | score ' + r.scaled) + '&body=' + encodeURIComponent(body);
-    global.location.href = url;
+    return lines.join('\n');
+  };
+
+  Exam.prototype.reportSend = function (auto) {
+    var self = this, s = this.s, url = this.opts.mailerUrl || CFG.mailerUrl;
+    if (!url || s.phase !== 'results' || !global.fetch) return;
+    if (auto && s.mail && s.mail.st === 'sent') return;
+    var ev = this.evaluate(), r = ev.r;
+    var subject = 'AUD evaluation' + (this.profile ? ' (' + this.profile + ')' : '') + ': ' + ev.exam.title + ' | score ' + r.scaled + ' ' + (r.pass ? 'PASS' : 'FAIL');
+    var html = '<!DOCTYPE html><html><head><meta charset="utf-8"><style>' + REP_CSS + '</style></head><body style="margin:0;padding:12px">' + this.reportHTML(ev) + '</body></html>';
+    s.mail = { st: 'sending' }; this.render();
+    global.fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ subject: subject, html: html, text: this.reportText(ev) }) })
+      .then(function (res) { return res.json().catch(function () { return { ok: res.ok }; }); })
+      .then(function (j) {
+        var sent = (j.results || []).filter(function (x) { return x.ok; }).length, tot = (j.results || []).length;
+        s.mail = j.ok ? { st: 'sent', n: sent, of: tot, t: Date.now() } : { st: 'err' };
+        self.save(); self.render();
+      })
+      .catch(function () { s.mail = { st: 'err' }; self.save(); self.render(); });
+  };
+
+  Exam.prototype.mailStatus = function () {
+    var m = this.s.mail;
+    if (!m) return '';
+    if (m.st === 'sending') return '<div class="aud-mail">Emailing the evaluation sheet…</div>';
+    if (m.st === 'sent') return '<div class="aud-mail ok">&#10003; Evaluation sheet emailed automatically' + (m.of && m.n < m.of ? ' (' + m.n + ' of ' + m.of + ' inboxes; one address may still need verifying)' : ' to Aman &amp; Monica') + '.</div>';
+    return '<div class="aud-mail err">The email didn\'t go through. Check the connection and click "Send email again", or use Download / Print.</div>';
   };
 
   // ---------- events ----------
@@ -732,7 +756,7 @@
         case 'abandon': self.s = { phase: 'start' }; self.ui.modal = null; self.save(); self.render(); break;
         case 'filter': self.ui.filter = el.getAttribute('data-f'); self.render(); break;
         case 'repPrint': self.reportPrint(); break;
-        case 'repEmail': self.reportEmail(); break;
+        case 'repEmail': self.reportSend(false); break;
         case 'repShow': self.ui.repOpen = !self.ui.repOpen; self.render(); break;
         case 'retake': self.start(s.examId, s.mode, s.drill); break;
         case 'home': self.ui.sel = s.examId || self.ui.sel; self.s = { phase: 'start' }; self.save(); self.render(); break;
