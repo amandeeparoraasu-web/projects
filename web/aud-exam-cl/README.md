@@ -51,3 +51,9 @@ Progress is saved in the browser (localStorage), so a refresh resumes the attemp
 - **Mailer Worker** (`mailer/worker.js`): Cloudflare Email Sending binding `EMAIL`, sends from `reports@notify.amandeeparora.com` only to a fixed recipient list stored in the Worker (never in the page), accepts requests only from the exam's origins, and caps payload size. The recipients must be verified destination addresses in Email Routing.
 - **Per-person profiles** ("Who is taking the exam?"): separate sessions, attempt history and evaluations per person on the same browser. An attempt made before profiles existed is claimed by the first profile created.
 - Topics are derived from each item's `ref` (and, for simulations, the title). Set `topic` on an item to override.
+
+## Answer audit & "doesn't match Becker" flag (Nov 29, 2026)
+- Every MCQ and simulation cell in the Hard exam (6) and the Risk & Evidence exam (7) was re-checked against the cited AICPA standard (AU-C, AT-C, AR-C, Code of Professional Conduct, SQMS), PCAOB/SEC rules where the question says *issuer*, and current rules (SAS 142/143/145/146, SQMS 1, SSARS 25). Every number in the simulations was recomputed. Fixes: lawyer-update wording (AU-C 501), two citation corrections, one vendor rename for clarity.
+- **Flag: "Answer doesn't match Becker / AICPA?"** appears under every question in Study mode and in the score-report answer key. The candidate's note is stored with the attempt and listed in the evaluation sheet and email by item ID, for re-checking against the standard.
+- Build the single-file page with `python3 tools/build_dist.py` (sources + `tools/site-shell.css`).
+

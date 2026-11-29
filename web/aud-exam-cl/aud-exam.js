@@ -358,13 +358,20 @@
     return this.vHeader() + sub + this.vPace() + '<div class="aud-body">' + body + '</div>' + ftr;
   };
 
+  // "Doesn't match Becker / AICPA" flag: lets the candidate record a disagreement on any item.
+  Exam.prototype.vDispute = function (k) {
+    var d = (this.s.disputes || {})[k];
+    if (d) return '<div class="aud-disp on">&#9873; You flagged this as not matching Becker/AICPA' + (d.note ? ': <i>' + esc(d.note) + '</i>' : '') + ' <button class="aud-linkbtn" data-act="dispute" data-dk="' + k + '">Edit</button> <button class="aud-linkbtn" data-act="undispute" data-dk="' + k + '">Remove</button></div>';
+    return '<div class="aud-disp"><button class="aud-linkbtn" data-act="dispute" data-dk="' + k + '">&#9873; Answer doesn\'t match Becker / AICPA?</button></div>';
+  };
+
   Exam.prototype.vMcq = function (q) {
     var s = this.s, sel = s.answers['m:' + q.id], strikes = s.strikes['m:' + q.id] || [];
     var opts = q.o.map(function (o, i) {
       var st = strikes.indexOf(i) >= 0;
       return '<li class="aud-opt' + (sel === i ? ' sel' : '') + (st ? ' strike' : '') + '" data-act="choose" data-i="' + i + '"><input type="radio" name="aud-q" ' + (sel === i ? 'checked' : '') + ' tabindex="-1"><span class="aud-opt-letter">' + L[i] + '.</span><span class="aud-opt-txt">' + o + '</span></li>';
     }).join('');
-    return '<div class="aud-mcq"><div class="aud-stem">' + q.q + '</div><ul class="aud-opts">' + opts + '</ul>' + (s.mode === 'study' ? this.vStudyMcq(q) : '') + '<div class="aud-hint">Select one answer. Right-click an option to strike it out.</div></div>';
+    return '<div class="aud-mcq"><div class="aud-stem">' + q.q + '</div><ul class="aud-opts">' + opts + '</ul>' + (s.mode === 'study' ? this.vStudyMcq(q) : '') + '<div class="aud-hint">Select one answer. Right-click an option to strike it out.</div>' + (s.mode === 'study' ? this.vDispute('m:' + q.id) : '') + '</div>';
   };
 
   Exam.prototype.vStudyMcq = function (q) {
@@ -403,7 +410,7 @@
     var w = this.ui.split || 50;
     return '<div class="aud-tbs"><div class="aud-left aud-pane" style="flex-basis:' + w + '%"><div class="aud-tabs">' + tabs + '</div><div class="aud-exhibit">' + ex + '</div></div><div class="aud-split" data-split></div>' +
       '<div class="aud-right aud-pane"><div class="aud-instr"><h3>' + esc(t.title) + '</h3>' + t.instr + '</div>' +
-      sb + '<table class="aud-resp"><tr><th>#</th><th>Item</th><th>Response</th></tr>' + rows + '</table></div></div>';
+      sb + '<table class="aud-resp"><tr><th>#</th><th>Item</th><th>Response</th></tr>' + rows + '</table>' + (s.mode === 'study' ? this.vDispute('t:' + t.id) : '') + '</div></div>';
   };
 
   Exam.prototype.vBreak = function () {
@@ -499,7 +506,7 @@
         return '<div class="aud-ko ' + cls + '"><b>' + L[i] + '.</b> ' + o + tag + (q.r && q.r[i] ? '<span class="why">' + q.r[i] + '</span>' : '') + '</div>';
       }).join('');
       out.push('<div class="aud-key"><div class="aud-key-h"><b>MCQ ' + (pos + 1) + '</b><span class="aud-tag">' + esc(q.id) + '</span><span class="aud-tag">Testlet ' + (pos < Math.ceil(s.order.length / 2) ? 1 : 2) + '</span><span class="aud-tag">Area ' + ['I', 'II', 'III', 'IV'][q.a - 1] + '</span>' + (fl ? '<span class="aud-tag o">Flagged</span>' : '') + '<span class="aud-tag' + ((s.itemTime || {})['m:' + q.id] > CFG.mcqNudgeSec ? ' r' : '') + '">⏱ ' + fmt((s.itemTime || {})['m:' + q.id] || 0).replace(/^0:/, '') + '</span><span style="flex:1"></span><span class="res ' + (ok ? 'ok' : 'no') + '">' + (ok ? '✔ Correct' : pick == null ? '✖ Unanswered' : '✖ Incorrect') + '</span></div>' +
-        '<div class="aud-key-b"><div class="aud-stem" style="margin-bottom:10px">' + q.q + '</div>' + opts + (q.ref ? '<div class="aud-ref">Reference: ' + esc(q.ref) + '</div>' : '') + '</div></div>');
+        '<div class="aud-key-b"><div class="aud-stem" style="margin-bottom:10px">' + q.q + '</div>' + opts + (q.ref ? '<div class="aud-ref">Reference: ' + esc(q.ref) + '</div>' : '') + self.vDispute('m:' + q.id) + '</div></div>');
     });
     e.tbs.forEach(function (t, ti) {
       if (!inc[t.id] || f === 'mcq') return; if (/^a\d$/.test(f) && 'a' + t.a !== f) return;
@@ -512,7 +519,7 @@
       if (f === 'wrong' && earned === t.rows.length) return;
       var exh = (t.exhibits || []).map(function (x) { return '<details class="aud-ex"><summary>Exhibit: ' + esc(x.title) + '</summary><div class="aud-exhibit">' + x.html + '</div></details>'; }).join('');
       out.push('<div class="aud-key"><div class="aud-key-h"><b>TBS ' + (ti + 1) + ': ' + esc(t.title) + '</b><span class="aud-tag">' + esc(t.id) + '</span><span class="aud-tag">Area ' + ['I', 'II', 'III', 'IV'][t.a - 1] + '</span>' + (fl ? '<span class="aud-tag o">Flagged</span>' : '') + '<span style="flex:1"></span><span class="res ' + (earned === t.rows.length ? 'ok' : 'no') + '">' + earned + ' / ' + t.rows.length + ' points</span></div>' +
-        '<div class="aud-key-b"><div class="aud-instr">' + t.instr + '</div>' + exh + '<table class="aud-resp" style="margin-top:10px"><tr><th>#</th><th>Item</th><th>Your response</th><th>Correct response &amp; explanation</th></tr>' + rows + '</table>' + (t.ref ? '<div class="aud-ref">Reference: ' + esc(t.ref) + '</div>' : '') + '</div></div>');
+        '<div class="aud-key-b"><div class="aud-instr">' + t.instr + '</div>' + exh + '<table class="aud-resp" style="margin-top:10px"><tr><th>#</th><th>Item</th><th>Your response</th><th>Correct response &amp; explanation</th></tr>' + rows + '</table>' + (t.ref ? '<div class="aud-ref">Reference: ' + esc(t.ref) + '</div>' : '') + self.vDispute('t:' + t.id) + '</div></div>');
     });
     try { localStorage.setItem(this.key + ':last', JSON.stringify({ title: e.title, scaled: r.scaled, pass: r.pass })); } catch (x) { }
     return '<div class="aud-hdr">'+badge()+'<span class="aud-title">AUD</span><span class="aud-testlet">' + esc(e.title) + ' — Score Report</span><span class="aud-spacer"></span><button class="aud-tool" data-act="home">Exam menu</button></div>' +
@@ -624,6 +631,13 @@
     return { r: r, mcq: mcq, tbs: tbs, topics: topicList, slowWrong: slowWrong, fastWrong: fastWrong, slowRight: slowRight, blanks: blanks, flagged: flagged, flagOk: flagOk, tl: tl, plan: plan, exam: e, mode: s.mode, when: new Date(s.finishedAt || Date.now()) };
   };
 
+  Exam.prototype.disputeList = function () {
+    var d = this.s.disputes || {}, e = this.exam(), out = [];
+    e.mcq.forEach(function (q, i) { var x = d['m:' + q.id]; if (x) out.push({ id: q.id, label: 'MCQ', q: strip(q.q), key: L[q.c] + '. ' + strip(q.o[q.c]), note: x.note }); });
+    e.tbs.forEach(function (t, i) { var x = d['t:' + t.id]; if (x) out.push({ id: t.id, label: 'TBS: ' + t.title, q: strip(t.instr), key: 'See the simulation answer key', note: x.note }); });
+    return out;
+  };
+
   Exam.prototype.reportHTML = function (ev) {
     var r = ev.r, AR = ['I', 'II', 'III', 'IV'], P = function (n, d) { return d ? Math.round(n / d * 100) : 0; };
     var h = '<div class="rep"><div class="rep-h"><div><div class="rep-t">Detailed Evaluation Sheet</div><div class="rep-s">' + (this.profile ? '<b>' + esc(this.profile) + '</b> · ' : '') + esc(ev.exam.title) + ' · ' + ev.when.toLocaleString() + ' · ' + (ev.mode === 'study' ? 'Study mode (first attempts)' : ev.mode === 'coach' ? 'Pacing Coach' : 'Exam simulation') + '</div></div>' +
@@ -646,6 +660,8 @@
     if (miss.length) h += '<h3>Every missed multiple-choice question (' + miss.length + ')</h3><table class="rep-tb sm"><tr><th>#</th><th>Topic</th><th>Question</th><th>Her answer</th><th>Correct answer &amp; rule</th><th>Time</th></tr>' + miss.map(function (x) {
       var q = x.q; return '<tr><td>' + x.n + '</td><td>' + esc(x.topic) + '</td><td>' + esc(clip(q.q, 170)) + '</td><td>' + (x.blank ? '<i>blank</i>' : L[x.pick] + '. ' + esc(clip(q.o[x.pick], 80))) + '</td><td><b>' + L[q.c] + '. ' + esc(clip(q.o[q.c], 90)) + '</b><br>' + esc(clip(ruleOf(q.r ? q.r[q.c] : ''), 220)) + (q.ref ? ' <i>(' + esc(q.ref) + ')</i>' : '') + '</td><td>' + (x.sec ? fmt(x.sec).replace(/^0:/, '') : '—') + '</td></tr>';
     }).join('') + '</table>';
+    var dl = this.disputeList();
+    if (dl.length) h += '<h3>Flagged as not matching Becker / AICPA (' + dl.length + ')</h3><table class="rep-tb sm"><tr><th>Item</th><th>Question</th><th>Answer key in this exam</th><th>Her note</th></tr>' + dl.map(function (x) { return '<tr><td>' + esc(x.label) + '<br><i>' + esc(x.id) + '</i></td><td>' + esc(clip(x.q, 200)) + '</td><td>' + esc(clip(x.key, 160)) + '</td><td><b>' + esc(x.note || '(no note)') + '</b></td></tr>'; }).join('') + '</table><div class="rep-note">Send these IDs to Claude to re-check against the cited standard.</div>';
     h += '<div class="rep-foot">Generated by the CL CPA Audit Mock Exam Suite (Created with Claude). The scaled score is an estimate: the AICPA uses IRT scoring.</div></div>';
     return h;
   };
@@ -670,6 +686,8 @@
     lines.push(''); lines.push('PACING'); ev.tl.forEach(function (x) { lines.push('  Testlet ' + x.n + ': ' + fmt(x.used) + ' of ' + fmt(x.tgt)); });
     lines.push(''); lines.push('SIMULATIONS'); ev.tbs.forEach(function (x) { lines.push('  ' + x.n + '. ' + x.t.title + ': ' + x.earned + '/' + x.total + (x.blanks ? ' (' + x.blanks + ' blank)' : '')); });
     lines.push(''); lines.push('ACTION PLAN'); ev.plan.forEach(function (x, i) { lines.push('  ' + (i + 1) + '. ' + strip(x)); });
+    var dl = this.disputeList();
+    if (dl.length) { lines.push(''); lines.push('FLAGGED AS NOT MATCHING BECKER / AICPA'); dl.forEach(function (x) { lines.push('  ' + x.id + ': ' + (x.note || '(no note)')); }); }
     return lines.join('\n');
   };
 
@@ -685,7 +703,7 @@
       .then(function (res) { return res.json().catch(function () { return { ok: res.ok }; }); })
       .then(function (j) {
         var sent = (j.results || []).filter(function (x) { return x.ok; }).length, tot = (j.results || []).length;
-        s.mail = j.ok ? { st: 'sent', n: sent, of: tot, t: Date.now() } : { st: 'err' };
+        s.mail = j.ok ? { st: 'sent', n: sent, of: tot, t: Date.now(), nd: Object.keys(s.disputes || {}).length } : { st: 'err' };
         self.save(); self.render();
       })
       .catch(function () { s.mail = { st: 'err' }; self.save(); self.render(); });
@@ -695,6 +713,8 @@
     var m = this.s.mail;
     if (!m) return '';
     if (m.st === 'sending') return '<div class="aud-mail">Emailing the evaluation sheet…</div>';
+    var nd = Object.keys(this.s.disputes || {}).length;
+    if (m.st === 'sent' && nd !== (m.nd || 0)) return '<div class="aud-mail">Your Becker/AICPA flags changed after the email was sent. Click "Send email again" to include them.</div>';
     if (m.st === 'sent') return '<div class="aud-mail ok">&#10003; Evaluation sheet emailed automatically' + (m.of && m.n < m.of ? ' (' + m.n + ' of ' + m.of + ' inboxes; one address may still need verifying)' : ' to Aman &amp; Monica') + '.</div>';
     return '<div class="aud-mail err">The email didn\'t go through. Check the connection and click "Send email again", or use Download / Print.</div>';
   };
@@ -757,6 +777,14 @@
         case 'filter': self.ui.filter = el.getAttribute('data-f'); self.render(); break;
         case 'repPrint': self.reportPrint(); break;
         case 'repEmail': self.reportSend(false); break;
+        case 'dispute': {
+          var dk = el.getAttribute('data-dk'), dd = (s.disputes || {})[dk];
+          var note = global.prompt('What does Becker or the AICPA material say? (optional: chapter/page, and which answer it supports)', dd ? dd.note : '');
+          if (note === null) break;
+          s.disputes = s.disputes || {}; s.disputes[dk] = { note: String(note).slice(0, 500), t: Date.now() };
+          self.save(); self.render(); break;
+        }
+        case 'undispute': { if (s.disputes) delete s.disputes[el.getAttribute('data-dk')]; self.save(); self.render(); break; }
         case 'repShow': self.ui.repOpen = !self.ui.repOpen; self.render(); break;
         case 'retake': self.start(s.examId, s.mode, s.drill); break;
         case 'home': self.ui.sel = s.examId || self.ui.sel; self.s = { phase: 'start' }; self.save(); self.render(); break;
