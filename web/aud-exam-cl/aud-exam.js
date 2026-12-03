@@ -134,12 +134,18 @@
   };
   Exam.prototype.save = function () { try { localStorage.setItem(this.key, JSON.stringify(this.s)); } catch (e) { /* storage unavailable: in-memory only */ } };
 
+  // Simulation-only sets (no MCQs) use just the three TBS testlets and their time budgets.
+  function paceFor(e) { return e && !e.mcq.length ? CFG.pace.slice(2) : CFG.pace; }
+  function totalFor(e) { return e && !e.mcq.length ? paceFor(e).reduce(function (a, b) { return a + b; }, 0) * 60 : CFG.totalSeconds; }
+  Exam.prototype.paceOf = function (i) { return paceFor(this.exam())[i]; };
   Exam.prototype.testlets = function () {
     var e = this.exam(), s = this.s; if (!e) return [];
     var order = s.order.map(function (i) { return e.mcq[i]; });
     var half = Math.ceil(order.length / 2), out = [];
-    out.push({ kind: 'mcq', items: order.slice(0, half) });
-    out.push({ kind: 'mcq', items: order.slice(half) });
+    if (order.length) {
+      out.push({ kind: 'mcq', items: order.slice(0, half) });
+      out.push({ kind: 'mcq', items: order.slice(half) });
+    }
     var k = 0;
     CFG.tbsSplit.forEach(function (n, gi) {
       var take = gi === CFG.tbsSplit.length - 1 ? e.tbs.length - k : n;
@@ -166,7 +172,7 @@
       phase: 'exam', examId: examId, seed: seed, mode: mode || 'exam', drill: drill,
       order: shuffle(e.mcq.map(function (_, i) { return i; }), seed),
       testlet: drill == null ? 0 : drill, idx: 0,
-      timeLeft: drill == null ? CFG.totalSeconds : CFG.pace[drill] * 60,
+      timeLeft: drill == null ? totalFor(e) : paceFor(e)[drill] * 60,
       answers: {}, flags: {}, strikes: {}, fb: {}, itemTime: {}, testletTime: [0, 0, 0, 0, 0], visits: {},
       breakLeft: CFG.breakSeconds, breakTaken: false, paused: false, startedAt: Date.now()
     };
@@ -184,7 +190,7 @@
       this.updatePace();
       if (s.timeLeft === 15 * 60 || s.timeLeft === 5 * 60) this.toast('Time remaining: ' + fmt(s.timeLeft));
       if (s.timeLeft <= 0) { s.timeLeft = 0; this.finish(true); return; }
-      if (s.drill == null && s.mode === 'coach') { var tgt = CFG.pace[s.testlet] * 60, used = s.testletTime[s.testlet]; if (used === tgt) this.toast('Testlet ' + (s.testlet + 1) + ' target time (' + CFG.pace[s.testlet] + ' min) reached: finish up and submit'); }
+      if (s.drill == null && s.mode === 'coach') { var tgt = this.paceOf(s.testlet) * 60, used = s.testletTime[s.testlet]; if (used === tgt) this.toast('Testlet ' + (s.testlet + 1) + ' target time (' + this.paceOf(s.testlet) + ' min) reached: finish up and submit'); }
       var t = $(this.root, '.aud-timer'); if (t) { t.lastChild.nodeValue = fmt(s.timeLeft); t.classList.toggle('warn', s.timeLeft <= 15 * 60); }
       if (s.timeLeft % 5 === 0) this.save();
     } else if (s.phase === 'break') {
@@ -233,7 +239,7 @@
     var raw = !mt ? tRaw : !tt ? mRaw : CFG.mcqWeight * mRaw + CFG.tbsWeight * tRaw;
     var scaled = raw <= CFG.rawAtPass ? raw / CFG.rawAtPass * 75 : 75 + (raw - CFG.rawAtPass) / (1 - CFG.rawAtPass) * 24;
     scaled = Math.max(0, Math.min(99, Math.round(scaled)));
-    var used = (self.s.drill == null ? CFG.totalSeconds : CFG.pace[self.s.drill] * 60) - self.s.timeLeft;
+    var used = (self.s.drill == null ? totalFor(e) : paceFor(e)[self.s.drill] * 60) - self.s.timeLeft;
     return { mc: mc, mt: mt, tc: tc, tt: tt, mRaw: mRaw, tRaw: tRaw, raw: raw, scaled: scaled, pass: scaled >= CFG.passScore, area: area, used: used };
   };
 
@@ -247,7 +253,7 @@
   Exam.prototype.paceInfo = function () {
     var s = this.s, t = this.cur(), self = this, n = t.items.length;
     var done = t.items.filter(function (it) { return self.status(it, t.kind) === 'ans'; }).length;
-    var tgt = CFG.pace[s.testlet] * 60, used = s.testletTime[s.testlet] || 0;
+    var tgt = this.paceOf(s.testlet) * 60, used = s.testletTime[s.testlet] || 0;
     var expected = done / n * tgt, diff = Math.round(expected - used); // + ahead, - behind
     return { done: done, n: n, tgt: tgt, used: used, diff: diff };
   };
@@ -265,7 +271,7 @@
     if (t.kind === 'mcq' && onIt >= CFG.mcqNudgeSec) nudge = '<span class="aud-nudge">⏱ ' + fmt(onIt).replace(/^0:/, '') + ' on this question: pick your best answer, flag it, and move on.</span>';
     else if (t.kind === 'tbs' && onIt >= p.tgt / p.n + 120) nudge = '<span class="aud-nudge">⏱ Over this task\'s time budget (' + Math.round(p.tgt / p.n / 60) + ' min). Fill every remaining cell with your best guess, then move on.</span>';
     el.className = 'aud-pace ' + state;
-    el.innerHTML = '<span><b>Pacing Coach</b> · Testlet budget ' + CFG.pace[s.testlet] + ':00 · used ' + fmt(p.used).replace(/^0:/, '') + ' · answered ' + p.done + '/' + p.n + '</span>' +
+    el.innerHTML = '<span><b>Pacing Coach</b> · Testlet budget ' + this.paceOf(s.testlet) + ':00 · used ' + fmt(p.used).replace(/^0:/, '') + ' · answered ' + p.done + '/' + p.n + '</span>' +
       '<span class="aud-pace-bars"><i class="t" style="width:' + w + '%"></i><i class="d" style="width:' + wd + '%"></i></span><b class="aud-pace-s">' + label + '</b>' +
       '<span class="aud-muted" style="font-size:12px">This item: ' + fmt(onIt).replace(/^0:/, '') + '</span>' + nudge;
   };
@@ -319,10 +325,14 @@
       '<button class="aud-card' + (self.ui.mode === 'coach' ? ' on' : '') + '" data-act="mode" data-v="coach"><b>Pacing Coach</b><span>Live ahead/behind pace bar per testlet, a nudge after 2:30 on one MCQ, and a budget alert per testlet.</span></button>' +
       '<button class="aud-card' + (self.ui.mode === 'study' ? ' on' : '') + '" data-act="mode" data-v="study"><b>Study mode</b><span>Check each answer right away, try again, or show the answer with the full explanation. Scored on first attempts.</span></button></div>' +
       '<h2>Session</h2><div class="aud-cards">' +
-      '<button class="aud-card' + (self.ui.drill == null ? ' on' : '') + '" data-act="drill" data-v=""><b>Full exam</b><span>5 testlets · 4:00:00</span></button>' +
-      [0, 1, 2, 3, 4].map(function (i) { return '<button class="aud-card' + (self.ui.drill === i ? ' on' : '') + '" data-act="drill" data-v="' + i + '"><b>Drill: Testlet ' + (i + 1) + '</b><span>' + (i < 2 ? 'MCQ' : 'TBS') + ' only · ' + CFG.pace[i] + ':00 timer</span></button>'; }).join('') + '</div>' +
+      (function () {
+        var se = self.exams.filter(function (x) { return x.id === self.ui.sel; })[0], P = paceFor(se), tbsOnly = se && !se.mcq.length;
+        if (self.ui.drill != null && self.ui.drill >= P.length) self.ui.drill = null;
+        return '<button class="aud-card' + (self.ui.drill == null ? ' on' : '') + '" data-act="drill" data-v=""><b>' + (tbsOnly ? 'All simulations' : 'Full exam') + '</b><span>' + P.length + ' testlets · ' + fmt(totalFor(se)) + '</span></button>' +
+          P.map(function (m, i) { return '<button class="aud-card' + (self.ui.drill === i ? ' on' : '') + '" data-act="drill" data-v="' + i + '"><b>Drill: Testlet ' + (i + 1) + '</b><span>' + (!tbsOnly && i < 2 ? 'MCQ' : 'TBS') + ' only · ' + m + ':00 timer</span></button>'; }).join('');
+      })() + '</div>' +
       '<h2>Time budget (use this on exam day)</h2><table class="aud-info"><tr><th>Testlet</th><th>Content</th><th>Target</th><th>Clock should read ≈ at end</th></tr>' +
-      (function () { var left = 240, out = ''; [0, 1, 2, 3, 4].forEach(function (i) { left -= CFG.pace[i]; out += '<tr><td>' + (i + 1) + '</td><td>' + (i < 2 ? '39 MCQ (~75 sec each)' : (i === 3 ? '3 TBS (~18 min each)' : '2 TBS (~20 min each)')) + '</td><td>' + CFG.pace[i] + ' min</td><td>' + fmt(left * 60) + (i === 2 ? ' (then take the break, which pauses the clock)' : '') + '</td></tr>'; }); return out; })() +
+      (function () { var se = self.exams.filter(function (x) { return x.id === self.ui.sel; })[0], tbsOnly = se && !se.mcq.length, P = paceFor(se), left = totalFor(se) / 60, out = ''; P.forEach(function (m, i) { var j = tbsOnly ? i + 2 : i; left -= m; out += '<tr><td>' + (i + 1) + '</td><td>' + (j < 2 ? '39 MCQ (~75 sec each)' : (j === 3 ? '3 TBS (~18 min each)' : '2 TBS (~20 min each)')) + '</td><td>' + m + ' min</td><td>' + fmt(left * 60) + (!tbsOnly && i === 2 ? ' (then take the break, which pauses the clock)' : '') + '</td></tr>'; }); return out; })() +
       '</table><p class="aud-muted" style="font-size:13px">Rule of thumb: never spend more than 2:30 on one MCQ. Flag it, guess, and move on. Every TBS cell left blank is a guaranteed zero, so fill all cells before submitting.</p>' +
       '<h2>Exam structure</h2><table class="aud-info"><tr><th>Testlet</th><th>Content</th><th>Notes</th></tr>' +
       '<tr><td>1</td><td>MCQ (half of total)</td><td rowspan="2">MCQ = 50% of score</td></tr><tr><td>2</td><td>MCQ (half of total)</td></tr>' +
@@ -543,7 +553,7 @@
     var s = this.s, e = this.exam(), ts = this.testlets(), it = s.itemTime || {}, tt = s.testletTime || [], a = s.answers, self = this, inc = this.included();
     var rows = ts.map(function (t, i) {
       if (s.drill != null && s.drill !== i) return '';
-      var used = tt[i] || 0, tgt = CFG.pace[i] * 60, over = used - tgt;
+      var used = tt[i] || 0, tgt = self.paceOf(i) * 60, over = used - tgt;
       var blank = t.items.filter(function (x) { return self.status(x, t.kind) !== 'ans'; }).length;
       return '<tr><td>Testlet ' + (i + 1) + ' (' + (t.kind === 'mcq' ? 'MCQ' : 'TBS') + ')</td><td>' + fmt(tgt) + '</td><td>' + fmt(used) + '</td><td style="color:' + (over > 60 ? '#c62828' : '#1e8e3e') + ';font-weight:bold">' + (over > 0 ? '+' + fmt(over) + ' over' : fmt(-over) + ' under') + '</td><td>' + (blank ? '<b style="color:#c62828">' + blank + '</b>' : '0') + '</td></tr>';
     }).join('');
@@ -557,7 +567,7 @@
     var tips = [];
     if (avg > CFG.mcqTargetSec + 15) tips.push('Your MCQ average (' + avg + 's) is above the 75-second target. Over 78 questions that costs about ' + Math.round((avg - CFG.mcqTargetSec) * 78 / 60) + ' minutes that should go to the simulations.');
     if (slow.length) tips.push(slow.length + ' MCQ(s) took more than 2:30, and you got ' + slowOk + ' of them right (' + pct(slowOk, slow.length) + '%) compared with ' + pct(fastOk, fast.length) + '% on the rest. Extra minutes on hard questions rarely pay off: flag, guess, and move on.');
-    ts.forEach(function (t, i) { var over = (tt[i] || 0) - CFG.pace[i] * 60; if ((s.drill == null || s.drill === i) && over > 120) tips.push('Testlet ' + (i + 1) + ' ran ' + Math.round(over / 60) + ' min over budget. Check the clock against the “should read” column of the time budget.'); });
+    ts.forEach(function (t, i) { var over = (tt[i] || 0) - self.paceOf(i) * 60; if ((s.drill == null || s.drill === i) && over > 120) tips.push('Testlet ' + (i + 1) + ' ran ' + Math.round(over / 60) + ' min over budget. Check the clock against the “should read” column of the time budget.'); });
     if (unans) tips.push(unans + ' MCQ(s) were left blank. There is no penalty for guessing, so never submit a blank.');
     if (s.timedOut) tips.push('You ran out of time. Practice the full exam in Pacing Coach mode, then in Exam simulation mode.');
     if (!tips.length) tips.push('Pacing was on target. Keep doing full timed simulations so this pace feels normal on exam day.');
@@ -585,7 +595,7 @@
   function ruleOf(r) { var s = strip(r).replace(/^Correct\.\s*/, ''); var m = s.match(/^(.+?[.!?])(\s|$)/); return m ? m[1] : s; }
 
   Exam.prototype.evaluate = function () {
-    var s = this.s, e = this.exam(), a = s.answers, it = s.itemTime || {}, fb = s.fb || {}, study = s.mode === 'study', inc = this.included();
+    var s = this.s, e = this.exam(), a = s.answers, it = s.itemTime || {}, fb = s.fb || {}, study = s.mode === 'study', inc = this.included(), self = this;
     var r = s.result || this.grade(), topics = {}, mcq = [], tbs = [], ts = this.testlets(), pos = {};
     s.order.forEach(function (qi, p) { pos[e.mcq[qi].id] = p + 1; });
     function T(name) { return topics[name] || (topics[name] = { name: name, c: 0, t: 0, secs: 0, n: 0 }); }
@@ -611,7 +621,7 @@
     var blanks = mcq.filter(function (x) { return x.blank; });
     var flagged = mcq.filter(function (x) { return x.flag; }), flagOk = flagged.filter(function (x) { return x.ok; }).length;
     var tl = ts.map(function (t, i) {
-      var used = (s.testletTime || [])[i] || 0, tgt = CFG.pace[i] * 60;
+      var used = (s.testletTime || [])[i] || 0, tgt = self.paceOf(i) * 60;
       return { n: i + 1, kind: t.kind, used: used, tgt: tgt, inc: s.drill == null || s.drill === i };
     }).filter(function (x) { return x.inc; });
     var topicList = Object.keys(topics).map(function (k) { var x = topics[k]; x.pct = x.t ? Math.round(x.c / x.t * 100) : 0; x.avg = x.n ? Math.round(x.secs / x.n) : 0; return x; })
@@ -642,7 +652,7 @@
     var r = ev.r, AR = ['I', 'II', 'III', 'IV'], P = function (n, d) { return d ? Math.round(n / d * 100) : 0; };
     var h = '<div class="rep"><div class="rep-h"><div><div class="rep-t">Detailed Evaluation Sheet</div><div class="rep-s">' + (this.profile ? '<b>' + esc(this.profile) + '</b> · ' : '') + esc(ev.exam.title) + ' · ' + ev.when.toLocaleString() + ' · ' + (ev.mode === 'study' ? 'Study mode (first attempts)' : ev.mode === 'coach' ? 'Pacing Coach' : 'Exam simulation') + '</div></div>' +
       '<div class="rep-score ' + (r.pass ? 'p' : 'f') + '"><b>' + r.scaled + '</b><span>' + (r.pass ? 'PASS' : 'FAIL') + ' · est.</span></div></div>';
-    h += '<table class="rep-tb"><tr><th>Multiple choice</th><th>Simulations</th><th>Weighted raw</th><th>Time used</th></tr><tr><td>' + r.mc + '/' + r.mt + ' (' + P(r.mc, r.mt) + '%)</td><td>' + r.tc + '/' + r.tt + ' cells (' + P(r.tc, r.tt) + '%)</td><td>' + Math.round(r.raw * 100) + '%</td><td>' + fmt(r.used) + '</td></tr></table>';
+    h += '<table class="rep-tb"><tr><th>Multiple choice</th><th>Simulations</th><th>Weighted raw</th><th>Time used</th></tr><tr><td>' + (r.mt ? r.mc + '/' + r.mt + ' (' + P(r.mc, r.mt) + '%)' : 'n/a') + '</td><td>' + r.tc + '/' + r.tt + ' cells (' + P(r.tc, r.tt) + '%)</td><td>' + Math.round(r.raw * 100) + '%</td><td>' + fmt(r.used) + '</td></tr></table>';
     h += '<h3>Blueprint areas</h3><table class="rep-tb"><tr><th>Area</th><th>Score</th><th>%</th></tr>' + [1, 2, 3, 4].map(function (k) { var x = r.area[k]; return '<tr><td>' + AR[k - 1] + '. ' + esc(AREAS[k]) + '</td><td>' + x.c + '/' + x.t + '</td><td class="' + (P(x.c, x.t) < 65 ? 'bad' : P(x.c, x.t) >= 75 ? 'ok' : '') + '">' + P(x.c, x.t) + '%</td></tr>'; }).join('') + '</table>';
     h += '<h3>Your action plan</h3><ol class="rep-plan">' + ev.plan.map(function (x) { return '<li>' + x + '</li>'; }).join('') + '</ol>';
     h += '<h3>Accuracy by topic (weakest first)</h3><table class="rep-tb"><tr><th>Topic</th><th>Correct</th><th>%</th><th>Avg time / MCQ</th></tr>' + ev.topics.map(function (x) { return '<tr><td>' + esc(x.name) + '</td><td>' + x.c + '/' + x.t + '</td><td class="' + (x.pct < 60 ? 'bad' : x.pct >= 80 ? 'ok' : '') + '">' + x.pct + '%</td><td>' + (x.n ? x.avg + ' s' : '—') + '</td></tr>'; }).join('') + '</table><div class="rep-note">Topic counts include both MCQ items and simulation cells.</div>';
@@ -679,7 +689,7 @@
     var r = ev.r, AR = ['I', 'II', 'III', 'IV'], P = function (n, d) { return d ? Math.round(n / d * 100) : 0; };
     var lines = [];
     lines.push((this.profile ? 'Candidate: ' + this.profile + ' | ' : '') + ev.exam.title + ' | ' + ev.when.toLocaleString());
-    lines.push('Estimated score: ' + r.scaled + ' (' + (r.pass ? 'PASS' : 'FAIL') + ')  |  MCQ ' + r.mc + '/' + r.mt + ' (' + P(r.mc, r.mt) + '%)  |  TBS ' + r.tc + '/' + r.tt + ' (' + P(r.tc, r.tt) + '%)  |  Time ' + fmt(r.used));
+    lines.push('Estimated score: ' + r.scaled + ' (' + (r.pass ? 'PASS' : 'FAIL') + ')  |  MCQ ' + (r.mt ? r.mc + '/' + r.mt + ' (' + P(r.mc, r.mt) + '%)' : 'n/a (simulations only)') + '  |  TBS ' + r.tc + '/' + r.tt + ' (' + P(r.tc, r.tt) + '%)  |  Time ' + fmt(r.used));
     lines.push(''); lines.push('AREAS'); [1, 2, 3, 4].forEach(function (k) { lines.push('  ' + AR[k - 1] + '. ' + AREAS[k] + ': ' + r.area[k].c + '/' + r.area[k].t + ' (' + P(r.area[k].c, r.area[k].t) + '%)'); });
     lines.push(''); lines.push('WEAKEST TOPICS'); ev.topics.filter(function (x) { return x.t >= 2; }).slice(0, 6).forEach(function (x) { lines.push('  ' + x.name + ': ' + x.c + '/' + x.t + ' (' + x.pct + '%)'); });
     lines.push(''); lines.push('PATTERNS'); lines.push('  Slow & wrong: ' + ev.slowWrong.length + '  |  Fast & wrong: ' + ev.fastWrong.length + '  |  Slow but right: ' + ev.slowRight.length + '  |  Blank: ' + ev.blanks.length + '  |  Flagged: ' + ev.flagged.length + ' (' + ev.flagOk + ' right)');
