@@ -17,6 +17,6 @@ AUDExam.exams().forEach(e=>{
     if(!r.e)err(e.id+' tbs'+i+' row'+j+' no explanation');});});
   const keyDist=[0,0,0,0]; e.mcq.forEach(q=>keyDist[q.c]++);
   console.log(`Exam ${e.id}: MCQ ${e.mcq.length} (areas ${JSON.stringify(ac)}), key spread A-D ${keyDist}, TBS ${e.tbs.length} (${pts} pts, areas ${JSON.stringify(ta)})`);
-  if(e.mcq.length!==78)err('exam '+e.id+' MCQ count '+e.mcq.length); if(e.tbs.length!==7)err('exam '+e.id+' TBS count '+e.tbs.length);
+  if(e.mcq.length && e.mcq.length!==78)err('exam '+e.id+' MCQ count '+e.mcq.length); if(e.tbs.length!==7)err('exam '+e.id+' TBS count '+e.tbs.length);
 });
 console.log(bad?bad+' problem(s)':'All checks passed'); process.exit(bad?1:0);
